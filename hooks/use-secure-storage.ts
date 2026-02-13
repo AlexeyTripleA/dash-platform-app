@@ -9,36 +9,41 @@ import { secureStorage } from '@/services/storage/secure-storage';
 
 interface UseSecureStorageReturn {
   isUnlocked: boolean;
-  isInitialized: boolean;
+  isInitialized: boolean | null;
   initialize: (password: string) => Promise<void>;
   unlock: (password: string) => Promise<boolean>;
   lock: () => void;
   saveItem: (key: string, value: string) => Promise<void>;
   getItem: (key: string) => Promise<string | null>;
   removeItem: (key: string) => Promise<void>;
+  reset: () => Promise<void>;
   error: Error | null;
 }
 
 export function useSecureStorage(): UseSecureStorageReturn {
   const [isUnlocked, setIsUnlocked] = useState(false);
-  const [isInitialized, setIsInitialized] = useState(false);
+  const [isInitialized, setIsInitialized] = useState<boolean | null>(null);
   const [error, setError] = useState<Error | null>(null);
 
-  // Check if already initialized
-  useEffect(() => {
-    checkInitialized();
-  }, []);
-
-  const checkInitialized = async () => {
+  const checkInitialized = useCallback(async () => {
     try {
       const salt = await import('expo-secure-store').then(store => 
         store.getItemAsync('encryption_salt')
       );
-      setIsInitialized(!!salt);
+      const initialized = !!salt;
+      console.log('[useSecureStorage] checkInitialized - salt exists:', initialized);
+      setIsInitialized(initialized);
     } catch (err) {
+      console.error('[useSecureStorage] checkInitialized error:', err);
       setError(err as Error);
+      setIsInitialized(false);
     }
-  };
+  }, []);
+
+  // Check if already initialized
+  useEffect(() => {
+    checkInitialized();
+  }, [checkInitialized]);
 
   const initialize = useCallback(async (password: string) => {
     try {
@@ -99,6 +104,26 @@ export function useSecureStorage(): UseSecureStorageReturn {
     }
   }, []);
 
+  const reset = useCallback(async () => {
+    try {
+      console.log('[useSecureStorage] Resetting storage...');
+      setError(null);
+      await secureStorage.reset();
+      setIsUnlocked(false);
+      setIsInitialized(false);
+      console.log('[useSecureStorage] Reset complete - isInitialized set to false');
+      
+      // Recheck after a short delay to ensure state is updated
+      setTimeout(() => {
+        checkInitialized();
+      }, 100);
+    } catch (err) {
+      console.error('[useSecureStorage] Reset error:', err);
+      setError(err as Error);
+      throw err;
+    }
+  }, [checkInitialized]);
+
   return {
     isUnlocked,
     isInitialized,
@@ -108,6 +133,7 @@ export function useSecureStorage(): UseSecureStorageReturn {
     saveItem,
     getItem,
     removeItem,
+    reset,
     error,
   };
 }
